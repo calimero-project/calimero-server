@@ -263,8 +263,7 @@ final class ControlEndpointService extends UdpServiceLooper
 
 	void resetRequest(final DataEndpoint endpoint)
 	{
-		final InetSocketAddress ctrlEndpoint = null;
-		fireResetRequest(endpoint.name(), ctrlEndpoint);
+		fireResetRequest(endpoint.name(), endpoint.remoteAddress());
 	}
 
 	@Override

@@ -1,6 +1,6 @@
 /*
     Calimero 3 - A library for KNX network access
-    Copyright (c) 2010, 2025 B. Malinowsky
+    Copyright (c) 2010, 2026 B. Malinowsky
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -36,21 +36,22 @@
 
 package io.calimero.server.knxnetip;
 
-import java.net.InetSocketAddress;
+import java.util.Optional;
 
 import io.calimero.CloseEvent;
+import io.calimero.knxnetip.EndpointAddress;
 
 /**
  * Event informing about a planned or requested shutdown of a {@link KNXnetIPServer} instance.
  * <p>
- * An example for a shutdown request would be a reset request received with a cEMI device management message by the
- * server from a KNXnet/IP client.
+ * An example for a shutdown request would be a reset request received with a cEMI device management message from
+ * a KNXnet/IP client.
  *
  * @author B. Malinowsky
  */
 public class ShutdownEvent extends CloseEvent
 {
-//	private final InetSocketAddress ctrlEndpt;
+	private final EndpointAddress ctrlEndpt;
 
 	/**
 	 * Creates a new shutdown event.
@@ -63,7 +64,7 @@ public class ShutdownEvent extends CloseEvent
 	public ShutdownEvent(final KNXnetIPServer source, final int initiator, final String reason)
 	{
 		super(source, initiator, reason);
-//		ctrlEndpt = null;
+		ctrlEndpt = null;
 	}
 
 	/**
@@ -72,11 +73,17 @@ public class ShutdownEvent extends CloseEvent
 	 *
 	 * @param source the KNXnet/IP server instance
 	 * @param endpointName name of the server-side endpoint of the connection the client request was received
-	 * @param ctrlEndpoint control endpoint of the service container with the client connection
+	 * @param ctrlEndpoint address of the client control endpoint
 	 */
-	public ShutdownEvent(final KNXnetIPServer source, final String endpointName, final InetSocketAddress ctrlEndpoint)
+	public ShutdownEvent(final KNXnetIPServer source, final String endpointName, final EndpointAddress ctrlEndpoint)
 	{
 		super(source, CLIENT_REQUEST, "server reset request by " + endpointName);
-//		ctrlEndpt = ctrlEndpoint;
+		ctrlEndpt = ctrlEndpoint;
 	}
+
+	/**
+	 * {@return the address of the initiating client's control endpoint, or an empty {@link Optional} if the shutdown
+	 * request was initiated by other means}
+	 */
+	public final Optional<EndpointAddress> controlEndpoint() { return Optional.ofNullable(ctrlEndpt); }
 }

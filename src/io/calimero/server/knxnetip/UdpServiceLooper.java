@@ -186,8 +186,7 @@ abstract class UdpServiceLooper extends UdpSocketLooper implements Runnable
 		return clientAssigned;
 	}
 
-	void fireResetRequest(final String endpointName, final InetSocketAddress ctrlEndpoint)
-	{
+	void fireResetRequest(final String endpointName, final EndpointAddress ctrlEndpoint) {
 		final ShutdownEvent se = new ShutdownEvent(server, endpointName, ctrlEndpoint);
 		server.listeners().fire(l -> l.onResetRequest(se));
 	}
