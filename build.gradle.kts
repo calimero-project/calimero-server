@@ -207,7 +207,8 @@ graalvmNative {
 				"--initialize-at-build-time",
 				"-march=native",
 				"-Os",
-				"--exact-reachability-metadata",
+				// if exact metadata is enabled, run the image with -XX:MissingRegistrationReportingMode=Warn to not exit
+//				"--exact-reachability-metadata",
 				"-H:-ReportExceptionStackTraces",
 				"-H:+UnlockExperimentalVMOptions",
 				"-H:-EnableLoggingFeature",
