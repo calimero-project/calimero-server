@@ -1064,7 +1064,7 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 				if (dst instanceof final IndividualAddress ia) {
 					final Optional<SubnetConnector> connector = connectorFor(ia);
 					if (connector.isPresent()) {
-						if (localDeviceManagement(connector.get(), ldata))
+						if (localDeviceManagement(connector.get(), ldata) == LdmResult.Consumed)
 							return;
 
 						// see if the frame is addressed to us
@@ -2054,100 +2054,105 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 	private static final int DeviceDescRes = 0x0340;
 //	private static final int PropertyWrite = 0x03D7;
 
+	private enum LdmResult { Consumed, NotConsumed, NotApplicable, Error }
+
 	// KNX USB cEMI only
-	private boolean localDeviceManagement(final SubnetConnector connector, final CEMILData ldata)
-	{
-		final IndividualAddress localInterface = connector.getServiceContainer().getMediumSettings().getDeviceAddress();
-		if (connector.interfaceType() == InterfaceType.Usb && ldata.getDestination().equals(localInterface)) {
-			final byte[] data = ldata.getPayload();
-			logger.log(DEBUG, "request for {0}, use USB Local-DM", localInterface);
-			if (data.length < 2)
-				return true;
+	private LdmResult localDeviceManagement(final SubnetConnector connector, final CEMILData ldata) {
+		final var localInterface = connector.getServiceContainer().getMediumSettings().getDeviceAddress();
+		if (connector.interfaceType() != InterfaceType.Usb || !ldata.getDestination().equals(localInterface))
+			return LdmResult.NotApplicable;
+
+		final byte[] data = ldata.getPayload();
+		logger.log(DEBUG, "request for {0}, use USB Local-DM", localInterface);
+		if (data.length < 2) // e.g., T-Connect.req
+			return LdmResult.NotConsumed;
+		try {
+			// eagerly query adapter, so we don't send ACK if usb link is not available
+			final LocalDeviceManagementUsb ldm = localDevMgmtAdapter(connector);
+
+			// in TL connected-oriented mode, send TL ack
+			final int dataConnectedTsdu = 0x40;
+			final int rcvSeq = (data[0] >> 2) & 0x0f;
+			final boolean connected = (data[0] & dataConnectedTsdu) == dataConnectedTsdu;
+			if (connected) {
+				final CEMILData ack = new CEMILDataEx(CEMILData.MC_LDATA_IND,
+						(IndividualAddress) ldata.getDestination(), ldata.getSource(),
+						new byte[] { (byte) (0xc2 | rcvSeq << 2) }, Priority.SYSTEM);
+				dispatchToServer(connector, ack, 0, FramePath.LocalToClient);
+			}
+
 			final int svc = DataUnitBuilder.getAPDUService(data);
-			try {
-				// in TL connected-oriented mode, send TL ack
-				final int dataConnectedTsdu = 0x40;
-				final int rcvSeq = (data[0] >> 2) & 0x0f;
-				final boolean connected = (data[0] & dataConnectedTsdu) == dataConnectedTsdu;
-				if (connected) {
-					final CEMILData ack = new CEMILDataEx(CEMILData.MC_LDATA_IND,
-							(IndividualAddress) ldata.getDestination(), ldata.getSource(),
-							new byte[] { (byte) (0xc2 | rcvSeq << 2) }, Priority.SYSTEM);
-					dispatchToServer(connector, ack, 0, FramePath.LocalToClient);
-				}
-
-				final LocalDeviceManagementUsb ldm = localDevMgmtAdapter(connector);
-				if (svc == DeviceDescRead) {
-					final byte[] tpdu = DataUnitBuilder.createAPDU(DeviceDescRes, dd0.toByteArray());
-					tpdu[0] |= data[0];
-					final CEMILData f = new CEMILDataEx(CEMILData.MC_LDATA_IND,
-							(IndividualAddress) ldata.getDestination(), ldata.getSource(), tpdu, Priority.LOW);
-					dispatchToServer(connector, f, 0, FramePath.LocalToClient);
-					return true;
-				}
-				else if (svc == PropertyDescRead || svc == PropertyRead) {
-					final byte[] asdu = DataUnitBuilder.extractASDU(data);
-					final int objIndex = asdu[0] & 0xff;
-					final int pid = asdu[1] & 0xff;
-					final int elements = (asdu[2] & 0xff) >> 4;
-					int start = 0;
-					if (svc == PropertyRead)
-						start = (asdu[2] & 0xf) << 8 | (asdu[3] & 0xff);
-
-					byte[] response;
-					if (svc == PropertyDescRead) {
-						final int propIndex = asdu[2] & 0xff;
-						try {
-							final var desc = ldm.getDescription(objIndex, pid, propIndex);
-							final int objectType = ldm.interfaceObjects().get(objIndex);
-							final int descPid = desc.pid();
-							final var key = descPid <= 50 ? new PropertyKey(descPid) : new PropertyKey(objectType, descPid);
-							final var definitions = server.getInterfaceObjectServer().propertyDefinitions();
-							final var property = definitions.get(key);
-							response = desc.toByteArray();
-							if (property != null)
-								response[3] |= (byte) property.pdt();
-							response[response.length - 2] = 1;
-						}
-						catch (final KNXRemoteException pidNotFound) {
-							response = new byte[] { (byte) objIndex, (byte) pid, (byte) propIndex, (byte) 0, 0, 0, 0 };
-						}
-						logger.log(DEBUG, "Local-DM {0} read property description {1}|{2} (idx {3}): {4}", localInterface,
-								objIndex, pid, propIndex, HexFormat.ofDelimiter(" ").formatHex(response));
-					}
-					else {
-						try {
-							final byte[] propData = ldm.getProperty(objIndex, pid, start, elements);
-							response = new byte[4 + propData.length];
-							int i = 0;
-							response[i++] = (byte) objIndex;
-							response[i++] = (byte) pid;
-							response[i++] = (byte) ((elements << 4) | (start >> 8));
-							response[i++] = (byte) start;
-							for (final byte b : propData)
-								response[i++] = b;
-							logger.log(DEBUG, "Local-DM {0} read property values {1}|{2} (start {3}, {4} elements): {5}",
-									localInterface, objIndex, pid, start, elements, HexFormat.ofDelimiter(" ").formatHex(propData));
-						}
-						catch (final KNXRemoteException e) {
-							response = new byte[] { (byte) objIndex, (byte) pid, (byte) (start >> 8), (byte) start };
-						}
-					}
-					final int svcResponse = svc == PropertyDescRead ? PropertyDescResponse : PropertyResponse;
-					final byte[] tpdu = DataUnitBuilder.createAPDU(svcResponse, response);
-					if (connected)
-						tpdu[0] |= (byte) (dataConnectedTsdu | (rcvSeq << 2));
-					final CEMILData f = new CEMILDataEx(CEMILData.MC_LDATA_IND,
-							(IndividualAddress) ldata.getDestination(), ldata.getSource(), tpdu, Priority.LOW);
-					dispatchToServer(connector, f, 0, FramePath.LocalToClient);
-					return true;
-				}
+			if (svc == DeviceDescRead) {
+				final byte[] tpdu = DataUnitBuilder.createAPDU(DeviceDescRes, dd0.toByteArray());
+				tpdu[0] |= data[0];
+				final CEMILData f = new CEMILDataEx(CEMILData.MC_LDATA_IND,
+						(IndividualAddress) ldata.getDestination(), ldata.getSource(), tpdu, Priority.LOW);
+				dispatchToServer(connector, f, 0, FramePath.LocalToClient);
+				return LdmResult.Consumed;
 			}
-			catch (KNXException | InterruptedException e) {
-				logger.log(ERROR, "KNX USB local device management with {0}", connector.getName(), e);
+			else if (svc == PropertyDescRead || svc == PropertyRead) {
+				final byte[] asdu = DataUnitBuilder.extractASDU(data);
+				final int objIndex = asdu[0] & 0xff;
+				final int pid = asdu[1] & 0xff;
+				final int elements = (asdu[2] & 0xff) >> 4;
+				int start = 0;
+				if (svc == PropertyRead)
+					start = (asdu[2] & 0xf) << 8 | (asdu[3] & 0xff);
+
+				byte[] response;
+				if (svc == PropertyDescRead) {
+					final int propIndex = asdu[2] & 0xff;
+					try {
+						final var desc = ldm.getDescription(objIndex, pid, propIndex);
+						final int objectType = ldm.interfaceObjects().get(objIndex);
+						final int descPid = desc.pid();
+						final var key = descPid <= 50 ? new PropertyKey(descPid) : new PropertyKey(objectType, descPid);
+						final var definitions = server.getInterfaceObjectServer().propertyDefinitions();
+						final var property = definitions.get(key);
+						response = desc.toByteArray();
+						if (property != null)
+							response[3] |= (byte) property.pdt();
+						response[response.length - 2] = 1;
+					}
+					catch (final KNXRemoteException pidNotFound) {
+						response = new byte[] { (byte) objIndex, (byte) pid, (byte) propIndex, (byte) 0, 0, 0, 0 };
+					}
+					logger.log(DEBUG, "Local-DM {0} read property description {1}|{2} (idx {3}): {4}", localInterface,
+							objIndex, pid, propIndex, HexFormat.ofDelimiter(" ").formatHex(response));
+				}
+				else {
+					try {
+						final byte[] propData = ldm.getProperty(objIndex, pid, start, elements);
+						response = new byte[4 + propData.length];
+						int i = 0;
+						response[i++] = (byte) objIndex;
+						response[i++] = (byte) pid;
+						response[i++] = (byte) ((elements << 4) | (start >> 8));
+						response[i++] = (byte) start;
+						for (final byte b : propData)
+							response[i++] = b;
+						logger.log(DEBUG, "Local-DM {0} read property values {1}|{2} (start {3}, {4} elements): {5}",
+								localInterface, objIndex, pid, start, elements, HexFormat.ofDelimiter(" ").formatHex(propData));
+					}
+					catch (final KNXRemoteException e) {
+						response = new byte[] { (byte) objIndex, (byte) pid, (byte) (start >> 8), (byte) start };
+					}
+				}
+				final int svcResponse = svc == PropertyDescRead ? PropertyDescResponse : PropertyResponse;
+				final byte[] tpdu = DataUnitBuilder.createAPDU(svcResponse, response);
+				if (connected)
+					tpdu[0] |= (byte) (dataConnectedTsdu | (rcvSeq << 2));
+				final CEMILData f = new CEMILDataEx(CEMILData.MC_LDATA_IND,
+						(IndividualAddress) ldata.getDestination(), ldata.getSource(), tpdu, Priority.LOW);
+				dispatchToServer(connector, f, 0, FramePath.LocalToClient);
+				return LdmResult.Consumed;
 			}
+			return LdmResult.NotConsumed;
 		}
-		return false;
+		catch (KNXException | InterruptedException e) {
+			logger.log(WARNING, "KNX USB local device management with {0}", connector.getName(), e);
+			return LdmResult.Error;
+		}
 	}
 
 	// defaults to 1 for now
