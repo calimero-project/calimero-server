@@ -1,6 +1,6 @@
 /*
     Calimero 3 - A library for KNX network access
-    Copyright (c) 2010, 2025 B. Malinowsky
+    Copyright (c) 2010, 2026 B. Malinowsky
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -129,25 +129,25 @@ class KnxServerGatewayTest
 		final var config = new ServerConfiguration("test GW 2", "friendly test GW 2", true, List.of(), List.of(),
 				List.of(container));
 
-		final KnxServerGateway gw2 = new KnxServerGateway(s, config);
-		Thread t = Executor.execute(gw2, "gw2");
-		Thread.sleep(1000);
-		assertTrue(t.isAlive());
-		gw2.quit();
+		try (var gw2 = new KnxServerGateway(s, config)) {
+			final var thread = Executor.execute(gw2, "gw2");
+			Thread.sleep(1000);
+			assertTrue(thread.isAlive());
+		}
 
-		t = Executor.execute(gw, "gw");
+		final var thread = Executor.execute(gw, "gw");
 		Thread.sleep(2000);
-		assertTrue(t.isAlive());
-		gw.quit();
+		assertTrue(thread.isAlive());
+		gw.close();
 	}
 
 	@Test
-	void quit() throws InterruptedException
+	void close() throws InterruptedException
 	{
 		final Thread t = Executor.execute(gw, "gw");
 		Thread.sleep(2000);
 		assertTrue(t.isAlive());
-		gw.quit();
+		gw.close();
 		Thread.sleep(500);
 		assertFalse(t.isAlive());
 	}

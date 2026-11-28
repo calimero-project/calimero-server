@@ -181,8 +181,7 @@ import io.calimero.server.knxnetip.ShutdownEvent;
  *
  * @author B. Malinowsky
  */
-public class KnxServerGateway implements Runnable
-{
+public class KnxServerGateway implements Runnable, AutoCloseable {
 	// Connection listener for accepted KNXnet/IP connections
 	private final class ConnectionListener implements RoutingListener
 	{
@@ -742,16 +741,25 @@ public class KnxServerGateway implements Runnable
 	}
 
 	/**
-	 * Quits the gateway, and stops a running KNXnet/IP server.
+	 * Closes the gateway, and stops a running KNXnet/IP server.
 	 */
-	public void quit()
-	{
+	@Override
+	public void close() {
 		if (!trucking)
 			return;
 		trucking = false;
 		subnetEvents.offer(ResetEvent);
 		server.shutdown();
 		CemiFrameTracer.instance().close();
+	}
+
+	/**
+	 * @deprecated Use {@link #close()}
+	 */
+	@Deprecated
+	public void quit()
+	{
+		close();
 	}
 
 	/**
