@@ -370,185 +370,184 @@ final class ControlEndpointService extends UdpServiceLooper
 
 	boolean acceptControlService(final int sessionId, final KNXnetIPHeader h, final byte[] data, final int offset,
 			final EndpointAddress src) throws KNXFormatException, IOException {
-		final int svc = h.getServiceType();
-		if (svc == KNXnetIPHeader.SearchRequest) {
-			// extended unicast search request to this control endpoint
-			if (!checkVersion(h))
-				return true;
+		switch (h.getServiceType()) {
+			case KNXnetIPHeader.SearchRequest -> {
+				// extended unicast search request to this control endpoint
+				if (!checkVersion(h))
+					return true;
 
-			final SearchRequest sr = SearchRequest.from(h, data, offset);
-			byte[] macFilter = {};
-			byte[] requestedServices = {};
-			byte[] requestedDibs = {};
-			for (final Srp srp : sr.searchParameters()) {
-				final Type type = srp.type();
-				if (type == Type.SelectByProgrammingMode) {
-					if (!DeviceObject.lookup(server.getInterfaceObjectServer()).programmingMode())
+				final SearchRequest sr = SearchRequest.from(h, data, offset);
+				byte[] macFilter = {};
+				byte[] requestedServices = {};
+				byte[] requestedDibs = {};
+				for (final Srp srp : sr.searchParameters()) {
+					final Type type = srp.type();
+					if (type == Type.SelectByProgrammingMode) {
+						if (!DeviceObject.lookup(server.getInterfaceObjectServer()).programmingMode())
+							return true;
+					}
+					else if (type == Type.SelectByMacAddress)
+						macFilter = srp.data();
+					else if (type == Type.SelectByService)
+						requestedServices = srp.data();
+					else if (type == Type.RequestDibs)
+						requestedDibs = srp.data();
+					else if (srp.isMandatory())
 						return true;
 				}
-				else if (type == Type.SelectByMacAddress)
-					macFilter = srp.data();
-				else if (type == Type.SelectByService)
-					requestedServices = srp.data();
-				else if (type == Type.RequestDibs)
-					requestedDibs = srp.data();
-				else  if (srp.isMandatory())
+
+				final var addr = createResponseAddress(sr.getEndpoint(), src, 1);
+				sendSearchResponse(sessionId, addr, sr.getEndpoint().nat(), macFilter, requestedServices, requestedDibs);
+			}
+			case KNXnetIPHeader.DESCRIPTION_REQ -> {
+				if (!checkVersion(h))
 					return true;
+				final DescriptionRequest dr = new DescriptionRequest(data, offset);
+				final DeviceDIB device = server.createDeviceDIB(svcCont);
+				final ServiceFamiliesDIB svcFamilies = server.createServiceFamiliesDIB(svcCont, false);
+				final ManufacturerDIB mfr = createManufacturerDIB();
+				final List<IndividualAddress> addresses = knxipObject.additionalAddresses();
+				final DescriptionResponse description = addresses.isEmpty()
+						? new DescriptionResponse(device, svcFamilies, mfr)
+						: new DescriptionResponse(device, svcFamilies, new KnxAddressesDIB(addresses), mfr);
+
+				final var responseAddress = createResponseAddress(dr.getEndpoint(), src, 1);
+				final byte[] buf = PacketHelper.toPacket(description);
+				logger.log(INFO, "send KNXnet/IP description to {0}: {1}", responseAddress, description);
+				send(sessionId, 0, buf, responseAddress);
 			}
+			case KNXnetIPHeader.CONNECT_REQ -> {
+				useNat = false;
+				// req throws if HPAI contains invalid address part
+				final ConnectRequest req = new ConnectRequest(data, offset);
 
-			final var addr = createResponseAddress(sr.getEndpoint(), src, 1);
-			sendSearchResponse(sessionId, addr, sr.getEndpoint().nat(), macFilter, requestedServices, requestedDibs);
-		}
-		else if (svc == KNXnetIPHeader.DESCRIPTION_REQ) {
-			if (!checkVersion(h))
-				return true;
-			final DescriptionRequest dr = new DescriptionRequest(data, offset);
-			final DeviceDIB device = server.createDeviceDIB(svcCont);
-			final ServiceFamiliesDIB svcFamilies = server.createServiceFamiliesDIB(svcCont, false);
-			final ManufacturerDIB mfr = createManufacturerDIB();
-			final List<IndividualAddress> addresses = knxipObject.additionalAddresses();
-			final DescriptionResponse description = addresses.isEmpty()
-					? new DescriptionResponse(device, svcFamilies, mfr)
-					: new DescriptionResponse(device, svcFamilies, new KnxAddressesDIB(addresses), mfr);
+				final int connType = req.getCRI().getConnectionType();
+				final int expectedVersion = connType == ObjectServerProtocol
+						? ObjectServerVersion : KNXnetIPConnection.KNXNETIP_VERSION_10;
+				int status = checkVersion(h, expectedVersion);
 
-			final var responseAddress = createResponseAddress(dr.getEndpoint(), src, 1);
-			final byte[] buf = PacketHelper.toPacket(description);
-			logger.log(INFO, "send KNXnet/IP description to {0}: {1}", responseAddress, description);
-			send(sessionId, 0, buf, responseAddress);
-		}
-		else if (svc == KNXnetIPHeader.CONNECT_REQ) {
-			useNat = false;
-			// req throws if HPAI contains invalid address part
-			final ConnectRequest req = new ConnectRequest(data, offset);
+				final HPAI controlEndpoint = req.getControlEndpoint();
+				final var ctrlEndpt = createResponseAddress(controlEndpoint, src, 1);
+				byte[] buf = null;
+				boolean established = false;
 
-			final int connType = req.getCRI().getConnectionType();
-			final int expectedVersion = connType == ObjectServerProtocol
-					? ObjectServerVersion : KNXnetIPConnection.KNXNETIP_VERSION_10;
-			int status = checkVersion(h, expectedVersion);
-
-			final HPAI controlEndpoint = req.getControlEndpoint();
-			final var ctrlEndpt = createResponseAddress(controlEndpoint, src, 1);
-			byte[] buf = null;
-			boolean established = false;
-
-			final int channelId = assignChannelId();
-			if (status == ErrorCodes.NO_ERROR) {
-				if (channelId == 0)
-					status = ErrorCodes.NO_MORE_CONNECTIONS;
-				else {
-					logger.log(DEBUG, "{0}: setup data endpoint (channel {1}) for connection request from {2}",
-							svcCont.getName(), channelId, ctrlEndpt);
-					final var dataEndpt = createResponseAddress(req.getDataEndpoint(), src, 2);
-					final ConnectResponse res = initNewConnection(req, ctrlEndpt, dataEndpt, channelId);
-					buf = PacketHelper.toPacket(expectedVersion, res);
-					established = res.getStatus() == ErrorCodes.NO_ERROR;
-				}
-			}
-			if (buf == null)
-				buf = PacketHelper.toPacket(expectedVersion, errorResponse(status, ctrlEndpt.toString()));
-
-			send(sessionId, channelId, buf, ctrlEndpt);
-			if (established)
-				connectionEstablished(svcCont, connections.get(channelId));
-		}
-		else if (svc == KNXnetIPHeader.CONNECT_RES)
-			logger.log(DEBUG, "received connect response - ignored");
-		else if (svc == KNXnetIPHeader.DISCONNECT_REQ) {
-			final DisconnectRequest dr = new DisconnectRequest(data, offset);
-			// find connection based on channel id
-			final int channelId = dr.getChannelID();
-			final DataEndpoint conn = connections.get(channelId);
-
-			// requests with wrong channel ID are ignored (conforming to spec)
-			if (conn == null) {
-				logger.log(DEBUG, "received disconnect request with unknown channel id " + dr.getChannelID() + " - ignored");
-				return true;
-			}
-
-			// According to specification, a control endpoint is allowed to change
-			// during an established connection, but it's not recommended; if the
-			// sender control endpoint differs from our connection control endpoint,
-			// issue a warning
-			final var ctrlEndpt = conn.remoteAddress();
-			if (!ctrlEndpt.equals(src)) {
-				logger.log(WARNING, "disconnect request: sender control endpoint changed from {0} to {1}, not recommended",
-						ctrlEndpt, src);
-			}
-
-			conn.updateLastMsgTimestamp();
-
-			final byte[] buf = PacketHelper.toPacket(new DisconnectResponse(channelId, ErrorCodes.NO_ERROR));
-			try {
-				send(sessionId, channelId, buf, ctrlEndpt);
-			}
-			catch (final IOException e) {
-				logger.log(ERROR, "communication failure", e);
-			}
-			finally {
-				conn.cleanup(CloseEvent.CLIENT_REQUEST, "client request", DEBUG, null);
-			}
-		}
-		else if (svc == KNXnetIPHeader.DISCONNECT_RES) {
-			final var res = new DisconnectResponse(data, offset);
-			final var endpoint = connections.get(res.getChannelID());
-			if (endpoint != null)
-				endpoint.disconnectResponse(res);
-		}
-		else if (svc == KNXnetIPHeader.CONNECTIONSTATE_REQ) {
-			final ConnectionstateRequest csr = new ConnectionstateRequest(data, offset);
-			int status;
-
-			final var endpoint = connections.get(csr.getChannelID());
-			int protocolVersion = KNXnetIPConnection.KNXNETIP_VERSION_10;
-			if (endpoint == null)
-				status = ErrorCodes.CONNECTION_ID;
-			else {
-				protocolVersion = endpoint.protocolVersion();
-				status = checkVersion(h, protocolVersion);
+				final int channelId = assignChannelId();
 				if (status == ErrorCodes.NO_ERROR) {
-					logger.log(TRACE, "received connection-state request (channel {0}) from {1}",
-							csr.getChannelID(), endpoint.remoteAddress());
-					endpoint.updateLastMsgTimestamp();
+					if (channelId == 0)
+						status = ErrorCodes.NO_MORE_CONNECTIONS;
+					else {
+						logger.log(DEBUG, "{0}: setup data endpoint (channel {1}) for connection request from {2}",
+								svcCont.getName(), channelId, ctrlEndpt);
+						final var dataEndpt = createResponseAddress(req.getDataEndpoint(), src, 2);
+						final ConnectResponse res = initNewConnection(req, ctrlEndpt, dataEndpt, channelId);
+						buf = PacketHelper.toPacket(expectedVersion, res);
+						established = res.getStatus() == ErrorCodes.NO_ERROR;
+					}
+				}
+				if (buf == null)
+					buf = PacketHelper.toPacket(expectedVersion, errorResponse(status, ctrlEndpt.toString()));
+
+				send(sessionId, channelId, buf, ctrlEndpt);
+				if (established)
+					connectionEstablished(svcCont, connections.get(channelId));
+			}
+			case KNXnetIPHeader.CONNECT_RES -> logger.log(DEBUG, "received connect response - ignored");
+			case KNXnetIPHeader.DISCONNECT_REQ -> {
+				final DisconnectRequest dr = new DisconnectRequest(data, offset);
+				// find connection based on channel id
+				final int channelId = dr.getChannelID();
+				final DataEndpoint conn = connections.get(channelId);
+
+				// requests with wrong channel ID are ignored (conforming to spec)
+				if (conn == null) {
+					logger.log(DEBUG, "received disconnect request with unknown channel id " + dr.getChannelID() + " - ignored");
+					return true;
+				}
+
+				// According to specification, a control endpoint is allowed to change
+				// during an established connection, but it's not recommended; if the
+				// sender control endpoint differs from our connection control endpoint,
+				// issue a warning
+				final var ctrlEndpt = conn.remoteAddress();
+				if (!ctrlEndpt.equals(src)) {
+					logger.log(WARNING, "disconnect request: sender control endpoint changed from {0} to {1}, not recommended",
+							ctrlEndpt, src);
+				}
+
+				conn.updateLastMsgTimestamp();
+
+				final byte[] buf = PacketHelper.toPacket(new DisconnectResponse(channelId, ErrorCodes.NO_ERROR));
+				try {
+					send(sessionId, channelId, buf, ctrlEndpt);
+				}
+				catch (final IOException e) {
+					logger.log(ERROR, "communication failure", e);
+				}
+				finally {
+					conn.cleanup(CloseEvent.CLIENT_REQUEST, "client request", DEBUG, null);
 				}
 			}
-
-			HPAI ctrlEp = csr.getControlEndpoint();
-			if (status == ErrorCodes.NO_ERROR)
-				status = subnetStatus();
-			else {
-				final var addr = endpoint != null ? endpoint.remoteAddress() : ctrlEp.nat() ? src : ctrlEp.endpoint();
-				logger.log(WARNING, "received invalid connection-state request (channel {0}) from {1}: {2}",
-						csr.getChannelID(), addr, ErrorCodes.getErrorMessage(status));
+			case KNXnetIPHeader.DISCONNECT_RES -> {
+				final var res = new DisconnectResponse(data, offset);
+				final var endpoint = connections.get(res.getChannelID());
+				if (endpoint != null)
+					endpoint.disconnectResponse(res);
 			}
+			case KNXnetIPHeader.CONNECTIONSTATE_REQ -> {
+				final ConnectionstateRequest csr = new ConnectionstateRequest(data, offset);
+				int status;
 
-			final byte[] buf = PacketHelper.toPacket(protocolVersion,
-					new ConnectionstateResponse(csr.getChannelID(), status));
-			send(sessionId, csr.getChannelID(), buf, createResponseAddress(ctrlEp, src, 0));
-		}
-		else if (svc == KNXnetIPHeader.CONNECTIONSTATE_RES)
-			logger.log(DEBUG, "received connection-state response - ignored");
-		else {
-			DataEndpoint endpoint = null;
-			try {
-				// to get the channel id, we are just interested in connection header
-				// which has the same layout for request and ack
-				final int channelId = ServiceRequest.from(h, data, offset, buf -> null).getChannelID();
-
-				// baos tcp connections don't have channel id
-				if (channelId == 0 && tcpEndpoint.connections.containsKey(src)
-						&& (h.getServiceType() == KNXnetIPHeader.ObjectServerRequest
-								|| h.getServiceType() == KNXnetIPHeader.ObjectServerAck)) {
-					endpoint = connections.values().stream()
-							.filter(c -> c.type() == ConnectionType.Baos && src.equals(c.remoteAddress()))
-							.findFirst().orElse(null);
+				final var endpoint = connections.get(csr.getChannelID());
+				int protocolVersion = KNXnetIPConnection.KNXNETIP_VERSION_10;
+				if (endpoint == null)
+					status = ErrorCodes.CONNECTION_ID;
+				else {
+					protocolVersion = endpoint.protocolVersion();
+					status          = checkVersion(h, protocolVersion);
+					if (status == ErrorCodes.NO_ERROR) {
+						logger.log(TRACE, "received connection-state request (channel {0}) from {1}",
+								csr.getChannelID(), endpoint.remoteAddress());
+						endpoint.updateLastMsgTimestamp();
+					}
 				}
-				else
-					endpoint = connections.get(channelId);
+
+				HPAI ctrlEp = csr.getControlEndpoint();
+				if (status == ErrorCodes.NO_ERROR)
+					status = subnetStatus();
+				else {
+					final var addr = endpoint != null ? endpoint.remoteAddress() : ctrlEp.nat() ? src : ctrlEp.endpoint();
+					logger.log(WARNING, "received invalid connection-state request (channel {0}) from {1}: {2}",
+							csr.getChannelID(), addr, ErrorCodes.getErrorMessage(status));
+				}
+
+				final byte[] buf = PacketHelper.toPacket(protocolVersion,
+						new ConnectionstateResponse(csr.getChannelID(), status));
+				send(sessionId, csr.getChannelID(), buf, createResponseAddress(ctrlEp, src, 0));
 			}
-			catch (final KNXFormatException ignore) {}
-			if (endpoint != null)
-				return endpoint.handleDataServiceType(src, h, data, offset);
-			return false;
+			case KNXnetIPHeader.CONNECTIONSTATE_RES -> logger.log(DEBUG, "received connection-state response - ignored");
+			default -> {
+				DataEndpoint endpoint = null;
+				try {
+					// to get the channel id, we are just interested in connection header
+					// which has the same layout for request and ack
+					final int channelId = ServiceRequest.from(h, data, offset, buf -> null).getChannelID();
+
+					// baos tcp connections don't have channel id
+					if (channelId == 0 && tcpEndpoint.connections.containsKey(src)
+							&& (h.getServiceType() == KNXnetIPHeader.ObjectServerRequest
+							|| h.getServiceType() == KNXnetIPHeader.ObjectServerAck)) {
+						endpoint = connections.values().stream()
+								.filter(c -> c.type() == ConnectionType.Baos && src.equals(c.remoteAddress()))
+								.findFirst().orElse(null);
+					}
+					else
+						endpoint = connections.get(channelId);
+				}
+				catch (final KNXFormatException ignore) {}
+				if (endpoint != null)
+					return endpoint.handleDataServiceType(src, h, data, offset);
+				return false;
+			}
 		}
 		return true;
 	}
