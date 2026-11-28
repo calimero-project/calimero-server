@@ -57,6 +57,7 @@ import io.calimero.internal.UdpSocketLooper;
 import io.calimero.knxnetip.EndpointAddress;
 import io.calimero.knxnetip.TcpEndpointAddress;
 import io.calimero.knxnetip.UdpEndpointAddress;
+import io.calimero.knxnetip.UdsEndpointAddress;
 import io.calimero.knxnetip.servicetype.KNXnetIPHeader;
 import io.calimero.knxnetip.util.HPAI;
 
@@ -163,8 +164,8 @@ abstract class UdpServiceLooper extends UdpSocketLooper implements Runnable
 
 		// UDP NAT: if we once decided on NAT aware communication, we will stick to it,
 		// regardless whether subsequent HPAIs contain useful information
-		// TCP: always uses route-back HPAI
-		if (useNat || sender instanceof TcpEndpointAddress) {
+		// TCP/UDS: always uses route-back HPAI
+		if (useNat || sender instanceof TcpEndpointAddress || sender instanceof UdsEndpointAddress) {
 			if (logEndpointType != 0)
 				logger.log(DEBUG, "responses use route-back {0} endpoint {1}", type, sender);
 			return sender;
