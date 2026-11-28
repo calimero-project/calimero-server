@@ -460,7 +460,7 @@ final class ControlEndpointService extends UdpServiceLooper
 
 				// requests with wrong channel ID are ignored (conforming to spec)
 				if (conn == null) {
-					logger.log(DEBUG, "received disconnect request with unknown channel id " + dr.getChannelID() + " - ignored");
+					logger.log(DEBUG, "received disconnect request with unknown channel id {0} - ignored", dr.getChannelID());
 					return true;
 				}
 
@@ -503,7 +503,7 @@ final class ControlEndpointService extends UdpServiceLooper
 					status = ErrorCodes.CONNECTION_ID;
 				else {
 					protocolVersion = endpoint.protocolVersion();
-					status          = checkVersion(h, protocolVersion);
+					status = checkVersion(h, protocolVersion);
 					if (status == ErrorCodes.NO_ERROR) {
 						logger.log(TRACE, "received connection-state request (channel {0}) from {1}",
 								csr.getChannelID(), endpoint.remoteAddress());

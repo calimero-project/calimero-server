@@ -1,6 +1,6 @@
 /*
     Calimero 3 - A library for KNX network access
-    Copyright (c) 2010, 2025 B. Malinowsky
+    Copyright (c) 2010, 2026 B. Malinowsky
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -514,7 +514,7 @@ public final class SubnetConnector
 		joiner.add(interfaceType.toString());
 		final var link = getSubnetLink();
 		if (link != null)
-			return joiner.add(subnetLink.toString()).toString();
+			return joiner.add(link.toString()).toString();
 
 		if (!linkArgs.isBlank())
 			joiner.add(linkArgs);

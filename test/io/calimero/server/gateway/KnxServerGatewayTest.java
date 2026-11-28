@@ -41,7 +41,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -119,7 +118,6 @@ class KnxServerGatewayTest
 	void run() throws InterruptedException
 	{
 		final KNXnetIPServer s = setupServer("test 2");
-		final var lo = InetAddress.getLoopbackAddress();
 		final var sc = new DefaultServiceContainer("test container 2", "any", 0, new TPSettings(),
 				false, false, false, false);
 		s.addServiceContainer(sc);
