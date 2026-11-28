@@ -1053,6 +1053,7 @@ final class ControlEndpointService extends UdpServiceLooper
 
 		if (userId == 1) {
 			final boolean ret = checkAndSetDeviceAddress(addr, addr.equals(serverAddress()));
+			device = addr;
 			return ret ? ErrorCodes.NO_ERROR : ConnectionInUse;
 		}
 
