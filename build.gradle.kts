@@ -203,11 +203,10 @@ graalvmNative {
 			buildArgs.addAll(
 				"--module-path", modulePathJars.joinToString(File.pathSeparator),
 				"--module", "io.calimero.server/io.calimero.server.Launcher",
-//				"--future-defaults=all",
+				"--future-defaults=all",
 				"--initialize-at-build-time",
 				"-march=native",
 				"-Os",
-				"--no-fallback",
 				"--exact-reachability-metadata",
 				"-H:-ReportExceptionStackTraces",
 				"-H:+UnlockExperimentalVMOptions",
