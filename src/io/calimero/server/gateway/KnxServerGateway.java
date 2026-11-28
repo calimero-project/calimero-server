@@ -379,13 +379,13 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 		public void indication(final FrameEvent e)
 		{
 			subnetConnected(true);
-			if (!subnetEvents.offer(new FrameEvent(subnet, e.getFrame())))
+			if (!subnetEvents.offer(new SubnetEvent(subnet, new FrameEvent(subnet.getSubnetLink(), e.getFrame()))))
 				incMsgQueueOverflow(false);
 		}
 
 		@LinkEvent
 		void baosService(final BaosService svc) {
-			if (!subnetEvents.offer(new FrameEvent(subnet, svc.toByteArray())))
+			if (!subnetEvents.offer(new SubnetEvent(subnet, new FrameEvent(subnet.getSubnetLink(), svc.toByteArray()))))
 				incMsgQueueOverflow(false);
 		}
 
@@ -436,12 +436,15 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 	private final List<SubnetConnector> connectors = new ArrayList<>();
 	private final List<KnxipQueuingEndpoint> serverConnections = new CopyOnWriteArrayList<>();
 
-	record IpEvent(ServiceContainer sc, FrameEvent event) {}
 	private final int maxEventQueueSize = 250;
-	private final BlockingQueue<IpEvent> ipEvents = new ArrayBlockingQueue<>(maxEventQueueSize);
-	private final BlockingQueue<FrameEvent> subnetEvents = new ArrayBlockingQueue<>(maxEventQueueSize);
 
-	private static final FrameEvent ResetEvent = new FrameEvent(KnxServerGateway.class, new byte[0]);
+	record IpEvent(ServiceContainer sc, FrameEvent event) {}
+	private final BlockingQueue<IpEvent> ipEvents = new ArrayBlockingQueue<>(maxEventQueueSize);
+
+	record SubnetEvent(SubnetConnector subnet, FrameEvent event) {}
+	private final BlockingQueue<SubnetEvent> subnetEvents = new ArrayBlockingQueue<>(maxEventQueueSize);
+
+	private static final SubnetEvent ResetEvent = new SubnetEvent(null, new FrameEvent(KnxServerGateway.class, new byte[0]));
 
 	// support replaying subnet events for disrupted tunneling connections
 	// TODO move to subnet connector?
@@ -714,7 +717,7 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 					// although we possibly run in a dedicated thread so to not delay any
 					// other user tasks, be aware that subnet frame dispatching to IP
 					// front-end is done in this thread
-					final FrameEvent event = subnetEvents.take();
+					final SubnetEvent event = subnetEvents.take();
 					// If we received a reset.req message in the message handler, the resetEvent marker gets added
 					if (event == ResetEvent) {
 						// Check trucking, since someone might have called quit during server shutdown
@@ -1210,9 +1213,10 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 		}
 	}
 
-	private void onSubnetFrameReceived(final FrameEvent fe) throws InterruptedException {
+	private void onSubnetFrameReceived(final SubnetEvent se) throws InterruptedException {
 		final String s = "subnet";
-		final SubnetConnector subnet = (SubnetConnector) fe.getSource();
+		final SubnetConnector subnet = se.subnet();
+		final FrameEvent fe = se.event();
 		final CEMI frame = fe.getFrame();
 
 		if (frame instanceof final CEMILData ldata) {
