@@ -1,6 +1,6 @@
 /*
     Calimero 3 - A library for KNX network access
-    Copyright (c) 2010, 2025 B. Malinowsky
+    Copyright (c) 2010, 2026 B. Malinowsky
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -169,7 +169,7 @@ public class KNXnetIPServer
 
 	final Logger logger;
 
-	public enum State { New, Starting, Running, Stopping, Stopped }
+	public enum State { New, Starting, Running, Resetting, Stopping, Stopped }
 
 	private State state = State.New;
 
@@ -762,10 +762,13 @@ public class KNXnetIPServer
 		}
 
 		device.close();
-		state = State.Stopped;
+		if (state != State.Resetting)
+			state = State.Stopped;
 	}
 
 	public synchronized State state() { return state; }
+
+	synchronized void state(State state) { this.state = state; }
 
 	public final KnxDevice device() { return device; }
 

@@ -187,6 +187,7 @@ abstract class UdpServiceLooper extends UdpSocketLooper implements Runnable
 	}
 
 	void fireResetRequest(final String endpointName, final EndpointAddress ctrlEndpoint) {
+		server.state(KNXnetIPServer.State.Resetting);
 		final ShutdownEvent se = new ShutdownEvent(server, endpointName, ctrlEndpoint);
 		server.listeners().fire(l -> l.onResetRequest(se));
 	}
