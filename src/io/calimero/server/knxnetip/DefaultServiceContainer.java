@@ -1,6 +1,6 @@
 /*
     Calimero 3 - A library for KNX network access
-    Copyright (c) 2010, 2025 B. Malinowsky
+    Copyright (c) 2010, 2026 B. Malinowsky
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -42,7 +42,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 import io.calimero.KNXIllegalArgumentException;
-import io.calimero.knxnetip.util.HPAI;
 import io.calimero.link.medium.KNXMediumSettings;
 
 /**
@@ -98,15 +97,6 @@ public class DefaultServiceContainer implements ServiceContainer
 		this.baosSupport = baosSupport;
 	}
 
-	@Deprecated
-	public DefaultServiceContainer(final String name, final String netif, final HPAI controlEndpoint,
-			final KNXMediumSettings subnet, final boolean reuseCtrlEndpt, final boolean allowNetworkMonitoring,
-			final boolean udpOnly, final boolean baosSupport)
-	{
-		this(name, netif, controlEndpoint.endpoint().getPort(), subnet, reuseCtrlEndpt, allowNetworkMonitoring,
-				udpOnly, baosSupport);
-	}
-
 	@Override
 	public String getName()
 	{
@@ -121,14 +111,6 @@ public class DefaultServiceContainer implements ServiceContainer
 
 	@Override
 	public final int port() { return port; }
-
-	@Override
-	@Deprecated
-	public HPAI getControlEndpoint()
-	{
-		// be careful using HPAI::getAddress, because the IP of the control endpoint can change over time
-		return new HPAI(null, port);
-	}
 
 	@Override
 	public final KNXMediumSettings getMediumSettings()

@@ -1,6 +1,6 @@
 /*
     Calimero 3 - A library for KNX network access
-    Copyright (c) 2010, 2025 B. Malinowsky
+    Copyright (c) 2010, 2026 B. Malinowsky
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -37,7 +37,6 @@
 package io.calimero.server.knxnetip;
 
 import io.calimero.knxnetip.util.DeviceDIB;
-import io.calimero.knxnetip.util.HPAI;
 import io.calimero.link.medium.KNXMediumSettings;
 
 /**
@@ -79,12 +78,6 @@ public interface ServiceContainer
 	 * {@return the UDP/TCP port used for this service container's control endpoint}
 	 */
 	int port();
-
-	/**
-	 * @deprecated Use {@link #networkInterface()} and {@link #port()}.
-	 */
-	@Deprecated
-	HPAI getControlEndpoint();
 
 	/**
 	 * {@return the KNX medium settings of the connected KNX subnet}

@@ -1,6 +1,6 @@
 /*
     Calimero 3 - A library for KNX network access
-    Copyright (c) 2010, 2025 B. Malinowsky
+    Copyright (c) 2010, 2026 B. Malinowsky
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -42,7 +42,6 @@ import java.time.Duration;
 import io.calimero.IndividualAddress;
 import io.calimero.KNXIllegalArgumentException;
 import io.calimero.knxnetip.KNXnetIPRouting;
-import io.calimero.knxnetip.util.HPAI;
 import io.calimero.link.medium.KNXMediumSettings;
 
 /**
@@ -111,14 +110,6 @@ public class RoutingServiceContainer extends DefaultServiceContainer
 			throw new KNXIllegalArgumentException(routingMulticast + " is not a valid KNX routing multicast address");
 		mcast = routingMulticast;
 		this.latency = latencyTolerance;
-	}
-
-	@Deprecated
-	public RoutingServiceContainer(final String name, final String netif, final HPAI controlEndpoint,
-			final KNXMediumSettings subnet, final boolean allowNetworkMonitoring, final boolean udpOnly,
-			final InetAddress routingMulticast, final Duration latencyTolerance, final boolean baosSupport) {
-		this(name, netif, controlEndpoint.endpoint().getPort(), subnet, allowNetworkMonitoring, udpOnly,
-				routingMulticast, latencyTolerance, baosSupport);
 	}
 
 	public final InetAddress routingMulticastAddress()
