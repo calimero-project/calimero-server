@@ -978,7 +978,7 @@ final class ControlEndpointService extends UdpServiceLooper
 					resetRequest = this::resetRequest;
 				}
 
-				newDataEndpoint = new DataEndpoint(this, s, socket, ctrlEndpt, dataEndpt, channelId, device,
+				newDataEndpoint = new DataEndpoint(this, udp ? s : null, socket, ctrlEndpt, dataEndpt, channelId, device,
 						cType, useNat, sessions, sessionId, bc.andThen(this::connectionClosed), resetRequest);
 				if (svcLoop != null)
 					((DataEndpointService) svcLoop).svcHandler = newDataEndpoint;
