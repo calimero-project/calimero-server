@@ -262,6 +262,14 @@ public class KNXnetIPServer
 				}
 			}
 		}
+
+		@Override
+		protected void executeRestart(final RestartInfo info) {
+			KNXnetIPServer.this.state = State.Resetting;
+			final var event = new ShutdownEvent(KNXnetIPServer.this, ShutdownEvent.CLIENT_REQUEST, info.toString());
+			KNXnetIPServer.this.listeners().fire(l -> l.onResetRequest(event));
+			super.executeRestart(info);
+		}
 	}
 
 	final KnxDeviceServiceLogic logic = new KnxDeviceServiceLogic() {

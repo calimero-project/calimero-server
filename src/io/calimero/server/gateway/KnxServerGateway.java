@@ -332,7 +332,14 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 		}
 
 		@Override
-		public void onResetRequest(final ShutdownEvent se) {}
+		public void onResetRequest(final ShutdownEvent se) {
+			final String initiator = switch (se.getInitiator()) {
+				case CloseEvent.USER_REQUEST -> "user";
+				case CloseEvent.CLIENT_REQUEST -> "client";
+				default -> "server internal";
+			};
+			reset(initiator + " " + se.controlEndpoint().map(Object::toString).orElse(se.getReason()));
+		}
 
 		@Override
 		public void onShutdown(final ShutdownEvent se)
@@ -1973,14 +1980,16 @@ public class KnxServerGateway implements Runnable, AutoCloseable {
 				CemiFrameTracer.instance().trace(frame, c.toString(), null, FramePath.LocalToClient);
 			});
 		}
-		else if (mc == CEMIDevMgmt.MC_RESET_REQ) {
-			// handle reset.req here since we have the connection name for logging
-			logger.log(INFO, "received reset request " + c.name() + " - restarting " + server.getName());
-			inReset = true;
-			server.shutdown();
-			// corresponding launch is done in run()
-			subnetEvents.offer(ResetEvent);
-		}
+	}
+
+	private void reset(final String initiator) {
+		if (inReset)
+			return;
+		logger.log(INFO, "reset request from {0} - restarting {1}", initiator, server.getName());
+		inReset = true;
+		server.shutdown();
+		// corresponding launch is done in run()
+		subnetEvents.offer(ResetEvent);
 	}
 
 	private Optional<SubnetConnector> connectorFor(final IndividualAddress dst) {
