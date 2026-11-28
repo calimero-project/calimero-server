@@ -161,10 +161,9 @@ public final class DataEndpoint extends ConnectionBase implements KnxipQueuingEn
 			final int channelId, final IndividualAddress assigned, final ConnectionType type, final boolean useNAT,
 			final SecureSessions sessions, final int sessionId,
 			final BiConsumer<DataEndpoint, IndividualAddress> connectionClosed, final Consumer<DataEndpoint> resetRequest) {
-		super(type.req, type.ack, type.maxSendAttempts, type.timeout);
+		super(type.req, type.ack, type.maxSendAttempts, type.timeout, remoteCtrlEndpt);
 		this.ces = ces;
 		this.ctype = type;
-		ctrlEp(remoteCtrlEndpt);
 		dataEp(remoteDataEndpt);
 		connectedSince = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 		this.device = assigned;
