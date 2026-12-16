@@ -168,6 +168,9 @@ public final class SubnetConnector
 
 	/**
 	 * Creates a new subnet connector using a user-supplied subnet link.
+	 * <p>
+	 * The link class is created with its public {@code (KNXMediumSettings, Object[])} constructor if it exists,
+	 * otherwise the {@code (Object[])} constructor is used.
 	 *
 	 * @param container service container
 	 * @param className the class name of to the user subnet link
@@ -366,7 +369,7 @@ public final class SubnetConnector
 				yield () -> new KNXNetworkLinkFT12(linkArgs, settings);
 			}
 			case Tpuart -> () -> new KNXNetworkLinkTpuart(linkArgs, settings, acknowledge.get());
-			case User -> () -> newLinkUsing(className, linkArgs.split("[,|]"));
+			case User -> () -> newLinkUsing(className, settings, linkArgs.split("[,|]"));
 			case Emulate -> {
 				final NetworkBuffer nb = NetworkBuffer.createBuffer(sc.getName());
 				final VirtualLink vl = new VirtualLink(sc.getName(), settings);
@@ -430,7 +433,7 @@ public final class SubnetConnector
 					? KNXNetworkMonitorFT12.newCemiMonitor(linkArgs, settings)
 					: new KNXNetworkMonitorFT12(linkArgs, settings);
 			case Tpuart -> () -> new KNXNetworkMonitorTpuart(linkArgs, false);
-			case User -> () -> newLinkUsing(className, linkArgs.split("[,|]"));
+			case User -> () -> newLinkUsing(className, settings, linkArgs.split("[,|]"));
 			case Knxip, Emulate, Virtual, Unknown ->
 					throw new KNXException("monitor link: unsupported KNX subnet interface type '" + interfaceType + "'");
 		};
@@ -547,14 +550,23 @@ public final class SubnetConnector
 			listener.connectionStatus(connected);
 	}
 
-	private static <T> T newLinkUsing(final String className, final String[] initArgs)
+	private static <T> T newLinkUsing(final String className, final KNXMediumSettings settings, final String[] initArgs)
 	{
 		try {
 			@SuppressWarnings("unchecked")
 			final Class<? extends T> c = (Class<? extends T>) Class.forName(className);
-			final Class<?>[] paramTypes = new Class<?>[] { Object[].class };
-			final Object[] args = new Object[] { initArgs };
-			return c.getConstructor(paramTypes).newInstance(args);
+			try {
+				// try the (KNXMediumSettings, Object[]) constructor first
+				final Class<?>[] paramTypes = new Class<?>[] { KNXMediumSettings.class, Object[].class };
+				final Object[] args = new Object[] { settings, initArgs };
+				return c.getConstructor(paramTypes).newInstance(args);
+			}
+			catch (final NoSuchMethodException e) {
+				// fall back to the (Object[]) constructor otherwise
+				final Class<?>[] paramTypes = new Class<?>[] { Object[].class };
+				final Object[] args = new Object[] { initArgs };
+				return c.getConstructor(paramTypes).newInstance(args);
+			}
 		}
 		catch (final ReflectiveOperationException | RuntimeException e) {
 			// ClassNotFoundException, InstantiationException, IllegalAccessException,
